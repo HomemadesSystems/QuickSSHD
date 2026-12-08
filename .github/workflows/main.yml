@@ -1,3 +1,5 @@
+#i swear to FUCKING god if this DOESNT FUCKING WORK...
+#github actions is painful for compiling old projects istg -_-
 name: Build Legacy APK
 on: [push]
 
@@ -8,11 +10,19 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # 1. Install Java 8 first (saves its path to JAVA_HOME_8_X64)
       - name: Set up JDK 8
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '8' # Legacy Eclipse projects require Java 8
+          java-version: '8'
+
+      # 2. Install Java 17 second (becomes default JAVA_HOME for sdkmanager)
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
@@ -25,25 +35,26 @@ jobs:
         run: |
           BUILD_TOOLS="$ANDROID_HOME/build-tools/28.0.3"
           PLATFORM="$ANDROID_HOME/platforms/android-28/android.jar"
+          JAVA8="$JAVA_HOME_8_X64/bin"
           
           mkdir -p out/gen out/obj out/apk
           
           # 1. Generate R.java
           $BUILD_TOOLS/aapt package -f -m -J out/gen -M AndroidManifest.xml -S res -I $PLATFORM
           
-          # 2. Compile Java files
+          # 2. Compile Java files using JDK 8
           find src out/gen -name "*.java" > sources.txt
-          javac -source 1.7 -target 1.7 -bootclasspath $PLATFORM -classpath "libs/*" -d out/obj @sources.txt
+          $JAVA8/javac -source 1.7 -target 1.7 -bootclasspath $PLATFORM -classpath "libs/*" -d out/obj @sources.txt
           
-          # 3. Convert to DEX
-          $BUILD_TOOLS/dx --dex --output=out/apk/classes.dex out/obj libs/
+          # 3. Convert to DEX using JDK 8
+          JAVA_HOME="$JAVA_HOME_8_X64" $BUILD_TOOLS/dx --dex --output=out/apk/classes.dex out/obj libs/
           
           # 4. Package resources and DEX into unsigned APK
           $BUILD_TOOLS/aapt package -f -M AndroidManifest.xml -S res -I $PLATFORM -F out/unsigned.apk out/apk
           
           # 5. Zipalign and Sign with a debug key
           $BUILD_TOOLS/zipalign -f 4 out/unsigned.apk out/aligned.apk
-          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          $JAVA8/keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           $BUILD_TOOLS/apksigner sign --ks debug.keystore --ks-pass pass:android --out QuickSSHD-debug.apk out/aligned.apk
 
       - name: Upload APK
@@ -51,3 +62,5 @@ jobs:
         with:
           name: QuickSSHD-APK
           path: QuickSSHD-debug.apk
+
+          
